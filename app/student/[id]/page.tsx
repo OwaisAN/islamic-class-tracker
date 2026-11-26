@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
+import HomeworkList from "@/components/HomeworkList";
+import ItemPicker from "@/components/ItemPicker";
 import ParentCard from "@/components/ParentCard";
 import PosPicker from "@/components/PosPicker";
-import HomeworkList from "@/components/HomeworkList";
+import StatusButtons, { ITEM_STATUS_OPTIONS, QURAN_STATUS_OPTIONS, TEXTBOOK_STATUS_OPTIONS } from "@/components/StatusButtons";
 import { getEntries, getSettings, getStudent, saveEntry, updateStudent } from "@/lib/data";
 import { buildDraft } from "@/lib/draft";
 import { clearLocalDraft, loadLocalDraft, saveLocalDraft } from "@/lib/localDraft";
@@ -16,7 +18,7 @@ import {
   priorWith, quranRange, quranStuck, reviewDraft, sortDesc, statusLabel, surahEntryName, surahStuck,
   textbookBehind, textbookLabel, todayStr, trackLabel,
 } from "@/lib/logic";
-import { ISSUES, LETTERS, SURAHS, SURAH_TRACK, surahTrackName } from "@/lib/quran";
+import { ISSUES, LETTERS, SURAH_TRACK, surahTrackName } from "@/lib/quran";
 import type { ClassSettings, Entry, HomeworkStatus, Mode, Recorded, Section, Student } from "@/lib/types";
 
 const SECTION_LIST: Section[] = ["quran", "surah", "dua", "textbook"];
@@ -30,8 +32,6 @@ function resolveDraft(studentId: string, date: string, entries: Entry[], student
 }
 
 const toggle = (arr: string[], v: string) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
-const HOMEWORK_STATUSES: HomeworkStatus[] = ["completed", "almost", "not_done"];
-
 export default function StudentPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -319,26 +319,22 @@ export default function StudentPage() {
             {hwRange && (
               <div className="hw">
                 <div className="hw-title">🌟 Homework was: {fmtRange(hwRange)}</div>
-                <div className="seg warn" style={{ marginTop: 8 }}>
-                  {HOMEWORK_STATUSES.map((s) => (
-                    <button
-                      key={s}
-                      className={d.quran.homeworkStatus === s ? "on" : ""}
-                      style={d.quran.homeworkStatus === s && s === "completed" ? { background: "var(--green)" } : undefined}
-                      onClick={() => {
-                        if (s === "completed") setEndTouched(true);
-                        setEndManual(false);
-                        // Same rule as the Qur'an tab, so both screens save the same "ended at".
-                        patch((e) => {
-                          e.quran.homeworkStatus = s;
-                          e.quran.end = deriveQuranEnd(s, e.quran.start, hwRange, e.quran.homework);
-                        });
-                      }}
-                    >
-                      {HOMEWORK_STATUS_LABEL[s]}
-                    </button>
-                  ))}
-                </div>
+                <StatusButtons
+                  variant="seg-warn"
+                  style={{ marginTop: 8 }}
+                  options={QURAN_STATUS_OPTIONS}
+                  value={d.quran.homeworkStatus}
+                  onPick={(v) => {
+                    const st = v as HomeworkStatus;
+                    if (st === "completed") setEndTouched(true);
+                    setEndManual(false);
+                    // Same rule as the Qur'an tab, so both screens save the same "ended at".
+                    patch((e) => {
+                      e.quran.homeworkStatus = st;
+                      e.quran.end = deriveQuranEnd(st, e.quran.start, hwRange, e.quran.homework);
+                    });
+                  }}
+                />
               </div>
             )}
 
@@ -402,35 +398,13 @@ export default function StudentPage() {
         <details className="sect" {...sectionProps("surah")}>
           <summary><span>Surahs{unrecorded("surah")}</span></summary>
           <div className="body">
-            <div>
-              <label className="lbl">Current surah</label>
-              <select
-                value={d.surah.custom ? "custom" : d.surah.trackIndexAtEntry}
-                onChange={(ev) => {
-                  const v = ev.target.value;
-                  if (v === "custom") {
-                    patch((e) => { e.surah.custom = true; e.surah.customSurah = e.surah.customSurah ?? 0; });
-                  } else {
-                    patch((e) => { e.surah.custom = false; e.surah.customSurah = null; e.surah.trackIndexAtEntry = +v; });
-                  }
-                }}
-              >
-                {SURAH_TRACK.map((_, i) => <option key={i} value={i}>{surahTrackName(i)}</option>)}
-                <option value="custom">Other surah…</option>
-              </select>
-            </div>
-            {d.surah.custom && (
-              <div>
-                <label className="lbl">Which surah</label>
-                <select value={d.surah.customSurah ?? 0} onChange={(ev) => patch((e) => { e.surah.customSurah = +ev.target.value; })}>
-                  {SURAHS.map((s, i) => <option key={i} value={i}>{i + 1}. {s.name}</option>)}
-                </select>
-              </div>
-            )}
-            <div className="seg warn">
-              <button className={d.surah.status === "working" ? "on" : ""} onClick={() => { touch("surah"); patch((e) => { e.surah.status = "working"; }); }}>Still working</button>
-              <button className={d.surah.status === "mastered" ? "on" : ""} style={d.surah.status === "mastered" ? { background: "var(--green)" } : undefined} onClick={() => { touch("surah"); patch((e) => { e.surah.status = "mastered"; }); }}>Complete</button>
-            </div>
+            <ItemPicker kind="surah" entry={d} duaList={settings.duaList} onChange={patch} labelled />
+            <StatusButtons
+              variant="seg-warn"
+              options={ITEM_STATUS_OPTIONS}
+              value={d.surah.status}
+              onPick={(v) => { touch("surah"); patch((e) => { e.surah.status = v as "mastered" | "working"; }); }}
+            />
             {sStuck && <div className="warn-box">Same surah as last session and still working.</div>}
 
             <div className="hw">
@@ -450,40 +424,13 @@ export default function StudentPage() {
         <details className="sect" {...sectionProps("dua")}>
           <summary><span>Duas{unrecorded("dua")}</span></summary>
           <div className="body">
-            <div>
-              <label className="lbl">Current dua</label>
-              <select
-                value={d.dua.custom ? "custom" : d.dua.duaIndexAtEntry}
-                onChange={(ev) => {
-                  const v = ev.target.value;
-                  if (v === "custom") {
-                    patch((e) => { e.dua.custom = true; e.dua.customDua = e.dua.customDua ?? ""; });
-                  } else {
-                    patch((e) => { e.dua.custom = false; e.dua.customDua = null; e.dua.duaIndexAtEntry = +v; });
-                  }
-                }}
-              >
-                {settings.duaList.map((n, i) => <option key={i} value={i}>{i + 1}. {n}</option>)}
-                {!settings.duaList.length && <option value={0}>No duas. Add some in Settings</option>}
-                <option value="custom">Other…</option>
-              </select>
-            </div>
-            {d.dua.custom && (
-              <div>
-                <label className="lbl">Which dua</label>
-                <input
-                  type="text"
-                  value={d.dua.customDua ?? ""}
-                  autoFocus
-                  placeholder="e.g. Dua for parents"
-                  onChange={(ev) => patch((e) => { e.dua.customDua = ev.target.value; })}
-                />
-              </div>
-            )}
-            <div className="seg warn">
-              <button className={d.dua.status === "working" ? "on" : ""} onClick={() => { touch("dua"); patch((e) => { e.dua.status = "working"; }); }}>Still working</button>
-              <button className={d.dua.status === "mastered" ? "on" : ""} style={d.dua.status === "mastered" ? { background: "var(--green)" } : undefined} onClick={() => { touch("dua"); patch((e) => { e.dua.status = "mastered"; }); }}>Complete</button>
-            </div>
+            <ItemPicker kind="dua" entry={d} duaList={settings.duaList} onChange={patch} labelled />
+            <StatusButtons
+              variant="seg-warn"
+              options={ITEM_STATUS_OPTIONS}
+              value={d.dua.status}
+              onPick={(v) => { touch("dua"); patch((e) => { e.dua.status = v as "mastered" | "working"; }); }}
+            />
             {dStuck && <div className="warn-box">Same dua as last session and still working.</div>}
 
             <div className="hw">
@@ -503,11 +450,12 @@ export default function StudentPage() {
         <details className="sect" {...sectionProps("textbook")}>
           <summary><span>Textbook · Chapter {d.textbook.chapter ?? settings.chapter}{unrecorded("textbook")}</span></summary>
           <div className="body">
-            <div className="seg">
-              {(["done", "partial", "not_done"] as const).map((s) => (
-                <button key={s} className={d.textbook.status === s ? "on" : ""} onClick={() => { touch("textbook"); patch((e) => { e.textbook.status = s; }); }}>{textbookLabel(s)}</button>
-              ))}
-            </div>
+            <StatusButtons
+              variant="seg"
+              options={TEXTBOOK_STATUS_OPTIONS}
+              value={d.textbook.status}
+              onPick={(v) => { touch("textbook"); patch((e) => { e.textbook.status = v as Entry["textbook"]["status"]; }); }}
+            />
             <textarea placeholder="Note (optional)" value={d.textbook.note} onChange={(ev) => patch((e) => { e.textbook.note = ev.target.value; })} />
             {tBehind && <div className="warn-box">Not done for two sessions running. Falling behind.</div>}
 

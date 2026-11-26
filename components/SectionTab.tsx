@@ -4,7 +4,10 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import GroupBlock from "@/components/GroupBlock";
 import HomeworkList from "@/components/HomeworkList";
+import ItemPicker from "@/components/ItemPicker";
+import NoteInput from "@/components/NoteInput";
 import PosPicker from "@/components/PosPicker";
+import StatusButtons, { ITEM_STATUS_OPTIONS, QURAN_STATUS_OPTIONS, TEXTBOOK_STATUS_OPTIONS, type Tone } from "@/components/StatusButtons";
 import { saveEntry, setStudentGroup } from "@/lib/data";
 import { buildDraft } from "@/lib/draft";
 import {
@@ -12,55 +15,11 @@ import {
   effectiveSurahHomework, fmtRange, fullRecorded, groupStudents, homeworkRange, HOMEWORK_STATUS_LABEL, isRec, priorEntries,
   nextGroupName, priorWith, statusLabel, surahEntryName, textbookLabel, todayStr, trackLabel,
 } from "@/lib/logic";
-import { SURAHS, SURAH_TRACK, surahTrackName } from "@/lib/quran";
+import { SURAH_TRACK, surahTrackName } from "@/lib/quran";
 import type { ClassSettings, Entry, Group, GroupSection, HomeworkStatus, NamedHomework, Position, Section, Student } from "@/lib/types";
-
-type Tone = "g" | "y" | "r";
-interface StatusOption { v: string; label: string; tone: Tone }
-
-const QURAN_STATUSES: StatusOption[] = [
-  { v: "completed", label: HOMEWORK_STATUS_LABEL.completed, tone: "g" },
-  { v: "almost", label: HOMEWORK_STATUS_LABEL.almost, tone: "y" },
-  { v: "not_done", label: HOMEWORK_STATUS_LABEL.not_done, tone: "r" },
-];
-const TEXTBOOK_STATUSES: StatusOption[] = [
-  { v: "done", label: textbookLabel("done"), tone: "g" },
-  { v: "partial", label: textbookLabel("partial"), tone: "y" },
-  { v: "not_done", label: textbookLabel("not_done"), tone: "r" },
-];
-const ITEM_STATUSES: StatusOption[] = [
-  { v: "mastered", label: statusLabel("mastered"), tone: "g" },
-  { v: "working", label: statusLabel("working"), tone: "y" },
-];
 
 const samePos = (a: Position, b: Position) =>
   a.mode === b.mode && a.page === b.page && a.line === b.line && a.surah === b.surah && a.ayah === b.ayah;
-
-function StatusButtons({ options, value, onPick }: { options: StatusOption[]; value: string | null | undefined; onPick: (v: string) => void }) {
-  return (
-    <div className="stbtns">
-      {options.map((o) => (
-        <button key={o.v} type="button" className={`st ${o.tone}${value === o.v ? " on" : ""}`} aria-pressed={value === o.v} onClick={() => onPick(o.v)}>
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/** A text box that saves when you leave it, not on every keystroke. */
-function NoteInput({ value, placeholder, onCommit }: { value: string; placeholder: string; onCommit: (v: string) => void }) {
-  const [text, setText] = useState(value);
-  return (
-    <input
-      type="text"
-      value={text}
-      placeholder={placeholder}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={() => text !== value && onCommit(text)}
-    />
-  );
-}
 
 interface Props {
   section: Section;
@@ -164,7 +123,7 @@ export default function SectionTab({ section, students, entries, settings, setEn
 
       panel = (
         <>
-          {hwRange && <StatusButtons options={QURAN_STATUSES} value={st} onPick={(v) => pick(v as HomeworkStatus)} />}
+          {hwRange && <StatusButtons options={QURAN_STATUS_OPTIONS} value={st} onPick={(v) => pick(v as HomeworkStatus)} />}
           <div className="hw">
             <div className="hw-title">🌟 Homework</div>
             <PosPicker label="From" pos={hw.from} onChange={(pos) => setPos("from", pos)} />
@@ -182,7 +141,7 @@ export default function SectionTab({ section, students, entries, settings, setEn
       if (recorded) chip = { label: textbookLabel(st), tone: st === "done" ? "g" : st === "partial" ? "y" : "r" };
       panel = (
         <>
-          <StatusButtons options={TEXTBOOK_STATUSES} value={recorded ? st : null} onPick={(v) => apply(s, (x) => { x.textbook.status = v as Entry["textbook"]["status"]; })} />
+          <StatusButtons options={TEXTBOOK_STATUS_OPTIONS} value={recorded ? st : null} onPick={(v) => apply(s, (x) => { x.textbook.status = v as Entry["textbook"]["status"]; })} />
           <div className="hw">
             <div className="hw-title">🌟 Homework</div>
             {settings.nextChapter !== null && <div className="muted" style={{ fontSize: "0.85rem" }}>Chapter {settings.nextChapter} for everyone</div>}
@@ -206,57 +165,13 @@ export default function SectionTab({ section, students, entries, settings, setEn
       nextText = (recorded ? items.map((h) => h.name).join(", ") : "") || "none";
       if (recorded) chip = { label: statusLabel(status), tone: status === "mastered" ? "g" : "y" };
 
-      const custom = isSurah ? e.surah.custom : e.dua.custom;
-      const currentSelect = isSurah ? (
-        <>
-          <select
-            aria-label="Current surah"
-            value={custom ? "custom" : e.surah.trackIndexAtEntry}
-            onChange={(ev) => {
-              const v = ev.target.value;
-              apply(s, (x) => {
-                if (v === "custom") { x.surah.custom = true; x.surah.customSurah = x.surah.customSurah ?? 0; }
-                else { x.surah.custom = false; x.surah.customSurah = null; x.surah.trackIndexAtEntry = +v; }
-              });
-            }}
-          >
-            {SURAH_TRACK.map((_, i) => <option key={i} value={i}>{surahTrackName(i)}</option>)}
-            <option value="custom">Other surah…</option>
-          </select>
-          {e.surah.custom && (
-            <select aria-label="Which surah" value={e.surah.customSurah ?? 0} onChange={(ev) => apply(s, (x) => { x.surah.customSurah = +ev.target.value; })}>
-              {SURAHS.map((sr, i) => <option key={i} value={i}>{i + 1}. {sr.name}</option>)}
-            </select>
-          )}
-        </>
-      ) : (
-        <>
-          <select
-            aria-label="Current dua"
-            value={custom ? "custom" : e.dua.duaIndexAtEntry}
-            onChange={(ev) => {
-              const v = ev.target.value;
-              apply(s, (x) => {
-                if (v === "custom") { x.dua.custom = true; x.dua.customDua = x.dua.customDua ?? ""; }
-                else { x.dua.custom = false; x.dua.customDua = null; x.dua.duaIndexAtEntry = +v; }
-              });
-            }}
-          >
-            {duaList.map((n, i) => <option key={i} value={i}>{i + 1}. {n}</option>)}
-            {!duaList.length && <option value={0}>No duas. Add some in Settings</option>}
-            <option value="custom">Other…</option>
-          </select>
-          {e.dua.custom && (
-            <NoteInput value={e.dua.customDua ?? ""} placeholder="Which dua?" onCommit={(v) => apply(s, (x) => { x.dua.customDua = v; })} />
-          )}
-        </>
-      );
+      const currentSelect = <ItemPicker kind={isSurah ? "surah" : "dua"} entry={e} duaList={duaList} onChange={(fn) => apply(s, fn)} textOnBlur />;
 
       panel = (
         <>
           {currentSelect}
           <StatusButtons
-            options={ITEM_STATUSES}
+            options={ITEM_STATUS_OPTIONS}
             value={recorded ? status : null}
             onPick={(v) => apply(s, (x) => { (isSurah ? x.surah : x.dua).status = v as "mastered" | "working"; })}
           />
