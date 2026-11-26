@@ -11,7 +11,7 @@ import { buildDraft } from "@/lib/draft";
 import { clearLocalDraft, loadLocalDraft, saveLocalDraft } from "@/lib/localDraft";
 import { upsertEntry } from "@/lib/store";
 import {
-  computeDuaIndex, computeSurahTrackIndex, defaultStart, duaEntryName, duaStuck, effectiveDuaHomework,
+  computeDuaIndex, computeSurahTrackIndex, defaultStart, deriveQuranEnd, duaEntryName, duaStuck, effectiveDuaHomework,
   effectiveSurahHomework, fmtRange, homeworkRange, HOMEWORK_STATUS_LABEL, isRec, prettyDate, priorEntries,
   priorWith, quranRange, quranStuck, reviewDraft, sortDesc, statusLabel, surahEntryName, surahStuck,
   textbookBehind, textbookLabel, todayStr, trackLabel,
@@ -44,6 +44,9 @@ export default function StudentPage() {
   const [draft, setDraft] = useState<Entry | null>(null);
   const [baseline, setBaseline] = useState<Entry | null>(null);
   const [endTouched, setEndTouched] = useState(false);
+  // True once "Ended at" was set by hand (or belongs to an already-saved session), so changing the
+  // next homework's start no longer moves it. Tapping a homework result still applies the rule.
+  const [endManual, setEndManual] = useState(false);
   const [restored, setRestored] = useState(false);
   const [openSection, setOpenSection] = useState<Section>("quran");
   const [showHist, setShowHist] = useState(false);
@@ -76,7 +79,9 @@ export default function StudentPage() {
         setDraft(d0);
         setBase(base);
         setRestored(r0);
-        setEndTouched(en.some((e) => e.date === today && isRec(e, "quran")));
+        const saved = en.some((e) => e.date === today && isRec(e, "quran"));
+        setEndTouched(saved);
+        setEndManual(saved);
       } catch (e) {
         setErr("Couldn't reach the database.");
         console.error(e);
@@ -180,7 +185,9 @@ export default function StudentPage() {
     setDraft(d1);
     setBase(b1);
     setRestored(r1);
-    setEndTouched(entriesRef.current.some((e) => e.date === newDate && isRec(e, "quran")));
+    const saved = entriesRef.current.some((e) => e.date === newDate && isRec(e, "quran"));
+    setEndTouched(saved);
+    setEndManual(saved);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -191,6 +198,9 @@ export default function StudentPage() {
     setBase(fresh);
     setTouched([]);
     setRestored(false);
+    const saved = entries.some((e) => e.date === date && isRec(e, "quran"));
+    setEndTouched(saved);
+    setEndManual(saved);
   }
 
   async function switchMode() {
@@ -207,6 +217,7 @@ export default function StudentPage() {
         e.quran.homeworkStatus = null; // last homework was set in the old mode, no longer comparable
       });
       setEndTouched(false);
+      setEndManual(false);
     }
   }
 
@@ -316,9 +327,11 @@ export default function StudentPage() {
                       style={d.quran.homeworkStatus === s && s === "completed" ? { background: "var(--green)" } : undefined}
                       onClick={() => {
                         if (s === "completed") setEndTouched(true);
+                        setEndManual(false);
+                        // Same rule as the Qur'an tab, so both screens save the same "ended at".
                         patch((e) => {
                           e.quran.homeworkStatus = s;
-                          if (s === "completed") { e.quran.end = { ...hwRange.to }; }
+                          e.quran.end = deriveQuranEnd(s, e.quran.start, hwRange, e.quran.homework);
                         });
                       }}
                     >
@@ -330,7 +343,7 @@ export default function StudentPage() {
             )}
 
             <PosPicker label="Starting from" pos={d.quran.start} onChange={(p) => patch((e) => { e.quran.start = p; })} />
-            <PosPicker label="Ended at" pos={d.quran.end} onChange={(p) => { setEndTouched(true); patch((e) => { e.quran.end = p; }); }} />
+            <PosPicker label="Ended at" pos={d.quran.end} onChange={(p) => { setEndTouched(true); setEndManual(true); patch((e) => { e.quran.end = p; }); }} />
             {qStuck && <div className="warn-box">Ending position is the same as, or behind, the last session. No progress yet.</div>}
 
             <div>
@@ -370,7 +383,11 @@ export default function StudentPage() {
               <div className="hw-title">🌟 Homework for next class</div>
               {d.quran.homework ? (
                 <div className="stack" style={{ gap: 8 }}>
-                  <PosPicker label="Read from" pos={d.quran.homework.from} onChange={(p) => patch((e) => { e.quran.homework!.from = p; })} />
+                  <PosPicker label="Read from" pos={d.quran.homework.from} onChange={(p) => patch((e) => {
+                    e.quran.homework!.from = p;
+                    // Where a partial student stopped is where the next homework starts.
+                    if (!endManual && e.quran.homeworkStatus) e.quran.end = deriveQuranEnd(e.quran.homeworkStatus, e.quran.start, hwRange, e.quran.homework);
+                  })} />
                   <PosPicker label="Read up to" pos={d.quran.homework.to} onChange={(p) => patch((e) => { e.quran.homework!.to = p; })} />
                   <button className="ghost small" onClick={() => patch((e) => { e.quran.homework = null; })}>Remove homework</button>
                 </div>

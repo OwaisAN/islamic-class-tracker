@@ -423,3 +423,14 @@ test("sendQueue: active students with something recorded that day, alphabetical;
   assert.equal(unsentCount(queue, ["z", "h"]), 1);
   assert.equal(unsentCount(queue, ["a", "z"]), 0);
 });
+
+test("changing a homework result re-derives the end each time, so a Complete tap never sticks after Incomplete", () => {
+  const start = q(1, 1);
+  const range = { from: q(1, 1), to: q(1, 25) };
+  const next = { from: q(1, 17), to: q(1, 30) };
+  // Same taps on either screen: Complete, then Partial, then Incomplete, then Complete again.
+  const ends = (["completed", "almost", "not_done", "completed"] as const).map((st) => deriveQuranEnd(st, start, range, next));
+  assert.deepEqual(ends, [q(1, 25), q(1, 17), start, q(1, 25)]);
+  // Without a next homework, Partial has nowhere to point, so it falls back to the start.
+  assert.deepEqual(deriveQuranEnd("almost", start, range, null), start);
+});
