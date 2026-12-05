@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import SectionTab from "@/components/SectionTab";
-import { addStudent, getRecentEntries, getSettings, getStudents, saveSettings } from "@/lib/data";
-import { daysAgoStr, isRec, todayStr } from "@/lib/logic";
+import { addStudent, getRecentEntries, getSentIds, getSettings, getStudents, saveSettings } from "@/lib/data";
+import { daysAgoStr, isRec, sendQueue, todayStr, unsentCount } from "@/lib/logic";
 import { setRecent, updateRecent, useRecentEntries } from "@/lib/store";
 import type { ClassSettings, Group, GroupSection, Mode, Section, Student } from "@/lib/types";
 
@@ -30,6 +30,7 @@ export default function Home() {
   const [chapter, setChapter] = useState(1);
   const [nextChapter, setNextChapter] = useState<number | null>(null);
   const [settings, setSettings] = useState<ClassSettings | null>(null);
+  const [sentIds, setSentIds] = useState<string[]>([]);
   const entries = useRecentEntries();
   const [tab, setTab] = useState<Tab>("students");
   const [toast, setToast] = useState("");
@@ -43,8 +44,9 @@ export default function Home() {
 
   async function load() {
     try {
-      const [s, st] = await Promise.all([getStudents(), getSettings()]);
+      const [s, st, sent] = await Promise.all([getStudents(), getSettings(), getSentIds(todayStr())]);
       setStudents(s);
+      setSentIds(sent);
       setSettings(st);
       setChapter(st.chapter);
       setNextChapter(st.nextChapter);
@@ -105,6 +107,10 @@ export default function Home() {
   const today = todayStr();
   const todayEntry = (id: string) => entries.find((e) => e.studentId === id && e.date === today);
 
+  // Today's parent updates: the send button appears once anyone is recorded, with a count of those not sent yet.
+  const queue = useMemo(() => sendQueue(students ?? [], entries, today), [students, entries, today]);
+  const unsent = unsentCount(queue, sentIds);
+
   const list = useMemo(
     () =>
       (students ?? [])
@@ -131,7 +137,18 @@ export default function Home() {
     <>
       <div className="topbar">
         <h1>Saturday Class</h1>
-        <Link href="/settings" className="btn ghost icon" aria-label="Settings" style={{ border: "1px solid var(--teal)", color: "var(--teal)", background: "transparent" }}>⚙</Link>
+        <div className="topbar-actions">
+          {queue.length > 0 && (
+            <Link href="/send" className="iconbtn" aria-label={unsent ? `Send to parents, ${unsent} not sent yet` : "Send to parents, all sent"}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M10 14 21 3" />
+                <path d="m21 3-6.5 18a.55.55 0 0 1-1 0L10 14l-7-3.5a.55.55 0 0 1 0-1L21 3" />
+              </svg>
+              {unsent > 0 ? <span className="badge">{unsent}</span> : <span className="badge done">✓</span>}
+            </Link>
+          )}
+          <Link href="/settings" className="iconbtn" aria-label="Settings">⚙</Link>
+        </div>
       </div>
 
       <div className="chapter">

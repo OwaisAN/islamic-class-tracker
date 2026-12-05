@@ -3,16 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { buildParentUpdate, prettyDate } from "@/lib/logic";
 import { renderParentCardImage } from "@/lib/parentImage";
+import { copyText as copyToClipboard, imageAction, shareFirstCapability } from "@/lib/share";
 import type { Entry } from "@/lib/types";
-
-type ShareCapability = "share" | "copy" | "download";
-
-function detectCapability(file: File | null): ShareCapability {
-  if (typeof navigator === "undefined") return "download";
-  if (file && "canShare" in navigator && navigator.canShare?.({ files: [file] })) return "share";
-  if (typeof ClipboardItem !== "undefined" && navigator.clipboard) return "copy";
-  return "download";
-}
 
 export default function ParentCard({
   name, entry, prior, duaList, chapter, nextChapter, onClose,
@@ -54,46 +46,28 @@ export default function ParentCard({
   }, [entry.date]);
 
   async function copyText() {
-    try {
-      await navigator.clipboard.writeText(plain);
-    } catch {
-      const ta = document.createElement("textarea");
-      ta.value = plain;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      ta.remove();
-    }
+    await copyToClipboard(plain);
     setCopiedText(true);
     setTimeout(() => setCopiedText(false), 2000);
   }
 
   async function handleImageAction() {
-    if (!imgFile || !imgUrl) return;
-    const capability = detectCapability(imgFile);
+    if (!imgFile) return;
+    const capability = shareFirstCapability(imgFile);
     setAction("idle");
     try {
-      if (capability === "share") {
-        await navigator.share({ files: [imgFile], title: `${name}'s update` });
-      } else if (capability === "copy") {
-        await navigator.clipboard.write([new ClipboardItem({ [imgFile.type]: imgFile })]);
+      const done = await imageAction(imgFile, capability, `${name}'s update`);
+      if (done && capability === "copy") {
         setAction("done");
         setTimeout(() => setAction("idle"), 2000);
-      } else {
-        const a = document.createElement("a");
-        a.href = imgUrl;
-        a.download = imgFile.name;
-        a.click();
       }
     } catch (e) {
-      // AbortError just means the user cancelled the share sheet — not a failure.
-      if ((e as Error)?.name === "AbortError") return;
       console.error(e);
       setAction("error");
     }
   }
 
-  const capability = detectCapability(imgFile);
+  const capability = shareFirstCapability(imgFile);
   const actionLabel = capability === "share" ? "Share image" : capability === "copy" ? "Copy image" : "Download image";
 
   return (

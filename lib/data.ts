@@ -1,6 +1,7 @@
 import { getApp, getApps, initializeApp } from "firebase/app";
 import {
-  collection, deleteField, doc, getDoc, getDocs, getFirestore, query, setDoc, updateDoc, waitForPendingWrites, where,
+  arrayRemove, arrayUnion, collection, deleteField, doc, getDoc, getDocs, getFirestore, query, setDoc, updateDoc,
+  waitForPendingWrites, where,
 } from "firebase/firestore";
 import type { ClassSettings, Entry, GroupSection, Mode, Student } from "./types";
 import { DEFAULT_DUAS } from "./quran";
@@ -125,4 +126,20 @@ export async function saveEntry(entry: Entry, otherEntries: Entry[], duaCount: n
   if (surahIdx !== null) patch.surahTrackIndex = surahIdx;
   if (Object.keys(patch).length) await updateStudent(entry.studentId, patch);
   return all;
+}
+
+// ----- parent updates sent -----
+// One doc per class date listing the students whose parent update has been sent that day, so the
+// send queue picks up where it left off (even on another device).
+const sendLogRef = (date: string) => doc(db, "sendLog", date);
+
+export async function getSentIds(date: string): Promise<string[]> {
+  await afterOwnWrites();
+  const snap = await getDoc(sendLogRef(date));
+  return snap.exists() ? ((snap.data().sent as string[] | undefined) ?? []) : [];
+}
+
+/** Marks (or unmarks) one student's parent update as sent for `date`, touching no one else's mark. */
+export async function setSent(date: string, studentId: string, sent: boolean) {
+  await setDoc(sendLogRef(date), { sent: sent ? arrayUnion(studentId) : arrayRemove(studentId) }, { merge: true });
 }
