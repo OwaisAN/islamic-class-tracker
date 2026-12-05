@@ -188,3 +188,16 @@ pre.plain { white-space: pre-wrap; font: inherit; font-size: 0.9rem; background:
 .gtools { display: flex; flex-wrap: wrap; gap: 8px; }
 .gmember { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .gadd { margin-bottom: 12px; }
+
+/* Send to parents: the top-bar button and badge, and the queue page */
+.topbar-actions { display: flex; gap: 8px; align-items: center; }
+.iconbtn { position: relative; min-width: 48px; min-height: 48px; padding: 0; border: 1px solid var(--teal); color: var(--teal); background: transparent; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; font-size: 1.3rem; text-decoration: none; }
+.iconbtn svg { width: 22px; height: 22px; }
+.badge { position: absolute; top: -7px; right: -7px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 99px; background: var(--brick); color: #fff; font-size: 0.72rem; font-weight: 800; display: flex; align-items: center; justify-content: center; line-height: 1; }
+.badge.done { background: var(--green); }
+.progress { height: 8px; background: var(--line); border-radius: 99px; margin: 6px 0 14px; overflow: hidden; }
+.progress > div { height: 100%; background: var(--green); border-radius: 99px; transition: width 0.3s; }
+.sendcard { border: 2px solid var(--teal); }
+.sendrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 52px; padding: 10px 14px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); font-weight: 700; cursor: pointer; }
+.sendrow.cur { border-color: var(--teal); }
+.chipst.w { background: #f0eee8; color: var(--muted); }

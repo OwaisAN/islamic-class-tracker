@@ -5,6 +5,7 @@ import {
   textbookBehind, computeDuaIndex, computeSurahTrackIndex, defaultDuaIndex, defaultStart, defaultSurahTrackIndex,
   homeworkRange, fmtRange, rollChapterForDate, buildParentUpdate, normalizeEntry, statusLabel, trackLabel,
   isRec, fullRecorded, priorWith, deriveQuranEnd, HOMEWORK_STATUS_LABEL, textbookLabel, daysAgoStr, reviewDraft, groupStudents, nextGroupName,
+  sendQueue, unsentCount,
 } from "./logic.ts";
 import { SURAHS, SURAH_TRACK } from "./quran.ts";
 import { buildDraft } from "./draft.ts";
@@ -402,4 +403,23 @@ test("new groups get the next free default name", () => {
   assert.equal(nextGroupName([]), "Group 1");
   assert.equal(nextGroupName([{ id: "a", name: "Group 1" }]), "Group 2");
   assert.equal(nextGroupName([{ id: "a", name: "An-Nas" }, { id: "b", name: "Group 2" }]), "Group 3");
+});
+
+test("sendQueue: active students with something recorded that day, alphabetical; unsentCount skips sent ones", () => {
+  const st = (id: string, name: string, active = true): Student =>
+    ({ id, name, mode: "quran", duaIndex: 0, surahTrackIndex: 0, active });
+  const students = [st("z", "Zainab"), st("a", "Aisha"), st("b", "Bilal"), st("o", "Omar", false), st("h", "Hamza")];
+  const none = { quran: false, surah: false, dua: false, textbook: false };
+  const entries: Entry[] = [
+    mk("2026-01-10", q(0, 1), { studentId: "z", recorded: { ...none, dua: true } }),
+    mk("2026-01-10", q(0, 1), { studentId: "a" }), // legacy entry with no flags counts as recorded
+    mk("2026-01-10", q(0, 1), { studentId: "b", recorded: none }), // nothing recorded: not in the queue
+    mk("2026-01-10", q(0, 1), { studentId: "o" }), // inactive student: not in the queue
+    mk("2026-01-03", q(0, 1), { studentId: "h" }), // only an older class: not in the queue
+  ];
+  const queue = sendQueue(students, entries, "2026-01-10");
+  assert.deepEqual(queue.map((s) => s.id), ["a", "z"]);
+  assert.equal(unsentCount(queue, []), 2);
+  assert.equal(unsentCount(queue, ["z", "h"]), 1);
+  assert.equal(unsentCount(queue, ["a", "z"]), 0);
 });

@@ -415,3 +415,19 @@ export function nextGroupName(groups: Group[]): string {
   while (names.has(`Group ${n}`)) n++;
   return `Group ${n}`;
 }
+
+// ----- send to parents -----
+
+/**
+ * The students whose parent update can go out for `date`: active, with at least one section
+ * actually recorded that day, in the same alphabetical order as the student list.
+ */
+export function sendQueue(students: Student[], entries: Entry[], date: string): Student[] {
+  const recordedToday = new Set(
+    entries.filter((e) => e.date === date && SECTIONS.some((sec) => isRec(e, sec))).map((e) => e.studentId),
+  );
+  return students.filter((s) => s.active && recordedToday.has(s.id)).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** How many of the queue still haven't been sent. */
+export const unsentCount = (queue: Student[], sentIds: string[]) => queue.filter((s) => !sentIds.includes(s.id)).length;
