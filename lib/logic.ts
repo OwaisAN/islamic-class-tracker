@@ -408,6 +408,22 @@ export function groupStudents(students: Student[], groups: Group[], section: Gro
   };
 }
 
+/**
+ * Splits a list for recording: students still to record first, then those already recorded, each
+ * part alphabetical. `heldId` is the student whose panel is open: they keep the place they had when
+ * opened (`heldWasRecorded`), so recording someone never makes their row jump away mid-edit.
+ */
+export function splitByRecorded(
+  students: Student[],
+  isRecorded: (s: Student) => boolean,
+  heldId: string | null = null,
+  heldWasRecorded = false,
+): { todo: Student[]; done: Student[] } {
+  const byName = [...students].sort((a, b) => a.name.localeCompare(b.name));
+  const done = (s: Student) => (s.id === heldId ? heldWasRecorded : isRecorded(s));
+  return { todo: byName.filter((s) => !done(s)), done: byName.filter(done) };
+}
+
 /** "Group 1", "Group 2"… the first number not already used as a name. */
 export function nextGroupName(groups: Group[]): string {
   const names = new Set(groups.map((g) => g.name));

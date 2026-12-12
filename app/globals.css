@@ -201,3 +201,7 @@ pre.plain { white-space: pre-wrap; font: inherit; font-size: 0.9rem; background:
 .sendrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 52px; padding: 10px 14px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); font-weight: 700; cursor: pointer; }
 .sendrow.cur { border-color: var(--teal); }
 .chipst.w { background: #f0eee8; color: var(--muted); }
+
+/* Section tabs: the line between students still to record and those already recorded */
+.recdiv { display: flex; align-items: center; gap: 10px; color: var(--green); font-size: 0.78rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; margin: 6px 0 2px; }
+.recdiv::before, .recdiv::after { content: ""; flex: 1; height: 1px; background: var(--line); }

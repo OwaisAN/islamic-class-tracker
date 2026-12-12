@@ -13,7 +13,7 @@ import { buildDraft } from "@/lib/draft";
 import {
   computeDuaIndex, computeSurahTrackIndex, deriveQuranEnd, duaEntryName, effectiveDuaHomework,
   effectiveSurahHomework, fmtRange, fullRecorded, groupStudents, homeworkRange, HOMEWORK_STATUS_LABEL, isRec, priorEntries,
-  nextGroupName, priorWith, statusLabel, surahEntryName, textbookLabel, todayStr, trackLabel,
+  nextGroupName, priorWith, splitByRecorded, statusLabel, surahEntryName, textbookLabel, todayStr, trackLabel,
 } from "@/lib/logic";
 import { SURAH_TRACK, surahTrackName } from "@/lib/quran";
 import type { ClassSettings, Entry, Group, GroupSection, HomeworkStatus, NamedHomework, Position, Section, Student } from "@/lib/types";
@@ -41,6 +41,9 @@ interface Props {
 export default function SectionTab({ section, students, entries, settings, setEntries, patchStudent, notify, saveGroups }: Props) {
   const today = todayStr();
   const [exp, setExp] = useState<string | null>(null);
+  // Whether the open student was already recorded when opened: they keep that place in the list
+  // until closed, so recording them doesn't make the row jump away mid-edit.
+  const [expWasRec, setExpWasRec] = useState(false);
   const duaList = settings.duaList;
 
   const sameStudentToday = (id: string) => (x: Entry) => x.studentId === id && x.date === today;
@@ -191,7 +194,7 @@ export default function SectionTab({ section, students, entries, settings, setEn
 
     return (
       <div key={s.id} className="srow">
-        <button type="button" className="plain srow-head" aria-expanded={open} onClick={() => setExp(open ? null : s.id)}>
+        <button type="button" className="plain srow-head" aria-expanded={open} onClick={() => { if (open) setExp(null); else { setExp(s.id); setExpWasRec(recorded); } }}>
           <span className="srow-main">
             <span className="srow-name">
               {s.name}
@@ -246,7 +249,20 @@ export default function SectionTab({ section, students, entries, settings, setEn
     Promise.all(members.map((m) => apply(m, (x) => { (section === "surah" ? x.surah : x.dua).homework = items.map((i) => ({ ...i })); })));
 
   const split = gsec ? groupStudents(students, groups, gsec) : null;
-  const recordedCount = students.filter((s) => isRec(buildDraft(s.id, today, entries.filter((x) => x.studentId === s.id), s, settings), section)).length;
+  const recordedNow = (s: Student) => isRec(buildDraft(s.id, today, entries.filter((x) => x.studentId === s.id), s, settings), section);
+  const recordedCount = students.filter(recordedNow).length;
+
+  /** A list's rows: students still to record first, then a "Recorded" divider and the ones already done. */
+  function rows(list: Student[]) {
+    const { todo, done } = splitByRecorded(list, recordedNow, exp, expWasRec);
+    return (
+      <>
+        {todo.map(row)}
+        {done.length > 0 && <div className="recdiv">Recorded · {done.length}</div>}
+        {done.map(row)}
+      </>
+    );
+  }
 
   return (
     <>
@@ -270,7 +286,7 @@ export default function SectionTab({ section, students, entries, settings, setEn
               onSetMember={(id, inGroup) => { const st = students.find((x) => x.id === id); if (st) setMember(st, group.id, inGroup); }}
               onApplyHomework={(items) => giveGroupHomework(members, items)}
             >
-              {members.map(row)}
+              {rows(members)}
             </GroupBlock>
           ))}
           {groups.length > 0 && split.ungrouped.length > 0 && (
@@ -280,13 +296,13 @@ export default function SectionTab({ section, students, entries, settings, setEn
             </div>
           )}
           <div className="stack" style={{ gap: 8 }}>
-            {split.ungrouped.map(row)}
+            {rows(split.ungrouped)}
             {!students.length && <p className="muted">No students yet.</p>}
           </div>
         </>
       ) : (
         <div className="stack" style={{ gap: 8 }}>
-          {students.map(row)}
+          {rows(students)}
           {!students.length && <p className="muted">No students yet.</p>}
         </div>
       )}

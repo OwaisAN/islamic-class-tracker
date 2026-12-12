@@ -5,7 +5,7 @@ import {
   textbookBehind, computeDuaIndex, computeSurahTrackIndex, defaultDuaIndex, defaultStart, defaultSurahTrackIndex,
   homeworkRange, fmtRange, rollChapterForDate, buildParentUpdate, normalizeEntry, statusLabel, trackLabel,
   isRec, fullRecorded, priorWith, deriveQuranEnd, HOMEWORK_STATUS_LABEL, textbookLabel, daysAgoStr, reviewDraft, groupStudents, nextGroupName,
-  sendQueue, unsentCount,
+  sendQueue, unsentCount, splitByRecorded,
 } from "./logic.ts";
 import { SURAHS, SURAH_TRACK } from "./quran.ts";
 import { buildDraft } from "./draft.ts";
@@ -433,4 +433,19 @@ test("changing a homework result re-derives the end each time, so a Complete tap
   assert.deepEqual(ends, [q(1, 25), q(1, 17), start, q(1, 25)]);
   // Without a next homework, Partial has nowhere to point, so it falls back to the start.
   assert.deepEqual(deriveQuranEnd("almost", start, range, null), start);
+});
+
+test("splitByRecorded: unrecorded first, recorded after, each alphabetical; an open student holds their place", () => {
+  const st = (id: string, name: string): Student => ({ id, name, mode: "quran", duaIndex: 0, surahTrackIndex: 0, active: true });
+  const list = [st("z", "Zainab"), st("a", "Aisha"), st("b", "Bilal"), st("h", "Hamza")];
+  const recorded = new Set(["a", "h"]);
+  const isRec = (s: Student) => recorded.has(s.id);
+  const names = (r: { todo: Student[]; done: Student[] }) => [r.todo.map((s) => s.name), r.done.map((s) => s.name)];
+
+  assert.deepEqual(names(splitByRecorded(list, isRec)), [["Bilal", "Zainab"], ["Aisha", "Hamza"]]);
+  // Bilal was opened before being recorded: he stays in the to-do part until his panel closes.
+  recorded.add("b");
+  assert.deepEqual(names(splitByRecorded(list, isRec, "b", false)), [["Bilal", "Zainab"], ["Aisha", "Hamza"]]);
+  // Closed: he moves down to the recorded part.
+  assert.deepEqual(names(splitByRecorded(list, isRec)), [["Zainab"], ["Aisha", "Bilal", "Hamza"]]);
 });
