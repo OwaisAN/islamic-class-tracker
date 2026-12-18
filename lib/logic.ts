@@ -177,16 +177,10 @@ export function deriveQuranEnd(
   return { ...start };
 }
 
-export function duaStuck(
-  dua: { duaIndexAtEntry: number; custom: boolean; status: string },
-  prior: Entry | undefined,
-): boolean {
-  if (!prior || dua.custom || prior.dua.custom) return false;
-  return (
-    dua.status === "working" &&
-    prior.dua.status === "working" &&
-    prior.dua.duaIndexAtEntry === dua.duaIndexAtEntry
-  );
+/** Still working on exactly the same duas as last session. */
+export function duaStuck(dua: Entry["dua"], prior: Entry | undefined, duaList: string[]): boolean {
+  if (!prior) return false;
+  return dua.status === "working" && prior.dua.status === "working" && sameItems(duaItems(dua, duaList), duaItems(prior.dua, duaList));
 }
 
 /** priors = prior entries, newest first. Falling behind if the two most recent priors were not_done. */
@@ -210,32 +204,84 @@ export function rollChapterForDate(settings: ChapterState, date: string): Chapte
   return settings;
 }
 
-// ---------- dua default & auto-advance ----------
-// A custom dua never advances or regresses the list position; it's a one-off
-// for that session and is skipped when computing defaults/streaks.
-function nextDua(e: Entry, duaCount: number): number {
-  const i = e.dua.status === "mastered" ? e.dua.duaIndexAtEntry + 1 : e.dua.duaIndexAtEntry;
-  return Math.min(Math.max(i, 0), Math.max(duaCount - 1, 0));
+// ---------- what's recited: lists, defaults and the stored position ----------
+// A student recites one or more surahs/duas each session, all marked with one status. Next session
+// starts from the homework set this session; with no homework, from the same items again. Nothing
+// moves a student on by itself: the teacher does that by choosing the homework.
+
+const namesOf = (items: NamedHomework[]) => items.map((i) => i.name);
+const sameItems = (a: NamedHomework[], b: NamedHomework[]) =>
+  a.length > 0 && a.length === b.length && namesOf(a).every((n) => namesOf(b).includes(n));
+/** "An-Nasr, Al-Masad", or "None". */
+export const itemsLabel = (items: NamedHomework[]) => namesOf(items).join(", ") || "None";
+
+/** The surahs recited in this session (one, on entries saved before lists existed). */
+export function surahItems(surah: Entry["surah"]): NamedHomework[] {
+  if (surah.recited) return surah.recited;
+  return [{ name: surah.custom ? SURAHS[surah.customSurah ?? 0]?.name ?? "?" : surahTrackName(surah.trackIndexAtEntry), custom: surah.custom }];
 }
 
-export function defaultDuaIndex(entries: Entry[], date: string, studentDuaIndex: number, duaCount: number): number {
-  const priorNonCustom = priorEntries(entries, date).find((e) => !e.dua.custom && isRec(e, "dua"));
-  if (!priorNonCustom) return Math.min(Math.max(studentDuaIndex, 0), Math.max(duaCount - 1, 0));
-  return nextDua(priorNonCustom, duaCount);
+/** The duas recited in this session (one, on entries saved before lists existed). */
+export function duaItems(dua: Entry["dua"], duaList: string[]): NamedHomework[] {
+  if (dua.recited) return dua.recited;
+  const name = dua.custom ? dua.customDua ?? "?" : dua.duaNameAtEntry ?? duaList[dua.duaIndexAtEntry] ?? "the current dua";
+  return [{ name, custom: dua.custom }];
 }
 
-/** Student's stored duaIndex, recomputed from the latest non-custom entry. */
-export function computeDuaIndex(entries: Entry[], duaCount: number): number | null {
-  const latest = sortDesc(entries).find((e) => !e.dua.custom && isRec(e, "dua"));
-  return latest ? nextDua(latest, duaCount) : null;
+/** Sets the surahs recited and mirrors the first into the single fields older code reads. */
+export function setSurahRecited(surah: Entry["surah"], items: NamedHomework[]) {
+  surah.recited = items.map((i) => ({ ...i }));
+  const first = items[0];
+  if (!first) return;
+  const t = SURAH_TRACK.findIndex((_, i) => surahTrackName(i) === first.name);
+  if (t >= 0) { surah.custom = false; surah.customSurah = null; surah.trackIndexAtEntry = t; return; }
+  const n = SURAHS.findIndex((x) => x.name === first.name);
+  surah.custom = true;
+  surah.customSurah = n >= 0 ? n : 0;
+}
+
+/** Sets the duas recited and mirrors the first into the single fields older code reads. */
+export function setDuaRecited(dua: Entry["dua"], items: NamedHomework[], duaList: string[]) {
+  dua.recited = items.map((i) => ({ ...i }));
+  const first = items[0];
+  if (!first) return;
+  const i = duaList.indexOf(first.name);
+  if (i >= 0) { dua.custom = false; dua.customDua = null; dua.duaIndexAtEntry = i; dua.duaNameAtEntry = first.name; return; }
+  dua.custom = true;
+  dua.customDua = first.name;
+}
+
+/** What comes up after this session: its homework, or with none set, the same items again. */
+function nextItems(e: Entry, section: "surah" | "dua", duaList: string[]): NamedHomework[] {
+  const hw = section === "surah" ? effectiveSurahHomework(e) : effectiveDuaHomework(e, duaList);
+  const items = hw.length ? hw : section === "surah" ? surahItems(e.surah) : duaItems(e.dua, duaList);
+  return items.map((i) => ({ ...i }));
+}
+
+/**
+ * Today's starting list for `section`: the homework from the last session it was recorded in (or
+ * what was recited then, if no homework was set). `fallback` covers a student with no such session.
+ */
+export function defaultRecited(
+  entries: Entry[], date: string, section: "surah" | "dua", duaList: string[], fallback: NamedHomework[],
+): NamedHomework[] {
+  const prior = priorWith(priorEntries(entries, date), section);
+  return prior ? nextItems(prior, section, duaList) : fallback;
+}
+
+/** Student's stored dua position: the first dua coming up next, if it's on the list. */
+export function computeDuaIndex(entries: Entry[], duaList: string[]): number | null {
+  const latest = sortDesc(entries).find((e) => isRec(e, "dua"));
+  if (!latest) return null;
+  const i = duaList.indexOf(nextItems(latest, "dua", duaList)[0]?.name ?? "");
+  return i >= 0 ? i : null;
 }
 
 // Prefers the name snapshot taken when the entry was saved, so editing the dua
 // list later doesn't relabel history (see duaNameAtEntry in types.ts). Older
 // entries saved before that snapshot existed fall back to a live list lookup.
 export function duaEntryName(dua: Entry["dua"], duaList: string[]): string {
-  if (dua.custom) return dua.customDua ?? "?";
-  return dua.duaNameAtEntry ?? duaList[dua.duaIndexAtEntry] ?? "the current dua";
+  return itemsLabel(duaItems(dua, duaList));
 }
 
 /**
@@ -247,44 +293,29 @@ export function effectiveDuaHomework(entry: Entry, duaList: string[]): NamedHome
   if (!isRec(entry, "dua")) return [];
   const { dua } = entry;
   if (dua.homework) return dua.homework;
-  if (dua.status === "working") return [{ name: duaEntryName(dua, duaList), custom: dua.custom }];
+  if (dua.status === "working") return duaItems(dua, duaList);
   return [];
 }
 
-// ---------- surah track default, stuck & auto-advance ----------
-// A custom-surah entry never advances or regresses the track; it's a one-off
-// for that session and is skipped when computing defaults/streaks.
-function nextSurahTrack(e: Entry): number {
-  const i = e.surah.status === "mastered" ? e.surah.trackIndexAtEntry + 1 : e.surah.trackIndexAtEntry;
-  return Math.min(Math.max(i, 0), SURAH_TRACK.length - 1);
-}
+// ---------- surahs: stored position, stuck, names ----------
 
-export function defaultSurahTrackIndex(entries: Entry[], date: string, studentIndex: number): number {
-  const priorNonCustom = priorEntries(entries, date).find((e) => !e.surah.custom && isRec(e, "surah"));
-  if (!priorNonCustom) return Math.min(Math.max(studentIndex, 0), SURAH_TRACK.length - 1);
-  return nextSurahTrack(priorNonCustom);
-}
-
-/** Student's stored surahTrackIndex, recomputed from the latest non-custom entry. */
+/** Student's stored surah position: the first surah coming up next, if it's on the track. */
 export function computeSurahTrackIndex(entries: Entry[]): number | null {
-  const latest = sortDesc(entries).find((e) => !e.surah.custom && isRec(e, "surah"));
-  return latest ? nextSurahTrack(latest) : null;
+  const latest = sortDesc(entries).find((e) => isRec(e, "surah"));
+  if (!latest) return null;
+  const first = nextItems(latest, "surah", [])[0]?.name;
+  const t = SURAH_TRACK.findIndex((_, i) => surahTrackName(i) === first);
+  return t >= 0 ? t : null;
 }
 
-export function surahStuck(
-  surah: { trackIndexAtEntry: number; custom: boolean; status: string },
-  prior: Entry | undefined,
-): boolean {
-  if (!prior || surah.custom || prior.surah.custom) return false;
-  return (
-    surah.status === "working" &&
-    prior.surah.status === "working" &&
-    prior.surah.trackIndexAtEntry === surah.trackIndexAtEntry
-  );
+/** Still working on exactly the same surahs as last session. */
+export function surahStuck(surah: Entry["surah"], prior: Entry | undefined): boolean {
+  if (!prior) return false;
+  return surah.status === "working" && prior.surah.status === "working" && sameItems(surahItems(surah), surahItems(prior.surah));
 }
 
 export function surahEntryName(surah: Entry["surah"]): string {
-  return surah.custom ? SURAHS[surah.customSurah ?? 0]?.name ?? "?" : surahTrackName(surah.trackIndexAtEntry);
+  return itemsLabel(surahItems(surah));
 }
 
 /** Same idea as effectiveDuaHomework: a not-yet-complete surah IS its own homework by default. */
@@ -292,7 +323,7 @@ export function effectiveSurahHomework(entry: Entry): NamedHomework[] {
   if (!isRec(entry, "surah")) return [];
   const { surah } = entry;
   if (surah.homework) return surah.homework;
-  if (surah.status === "working") return [{ name: surahEntryName(surah), custom: surah.custom }];
+  if (surah.status === "working") return surahItems(surah);
   return [];
 }
 
@@ -360,7 +391,7 @@ export function buildParentUpdate(
 
   if (rec.dua) {
     const pd = prior && isRec(prior, "dua") ? prior : undefined;
-    const dStuck = duaStuck(entry.dua, pd);
+    const dStuck = duaStuck(entry.dua, pd, duaList);
     const dLine = `${duaEntryName(entry.dua, duaList)} — ${statusLabel(entry.dua.status)}${dStuck ? " · No progress" : ""}`;
     blocks.push({ kind: "dua", title: "🤲 Dua", tone: entry.dua.status === "mastered" ? "good" : "attention", text: dLine });
     const duaHw = effectiveDuaHomework(entry, duaList);

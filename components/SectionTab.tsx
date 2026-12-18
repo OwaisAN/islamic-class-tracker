@@ -11,9 +11,9 @@ import StatusButtons, { ITEM_STATUS_OPTIONS, QURAN_STATUS_OPTIONS, TEXTBOOK_STAT
 import { saveEntry, setStudentGroup } from "@/lib/data";
 import { buildDraft } from "@/lib/draft";
 import {
-  computeDuaIndex, computeSurahTrackIndex, deriveQuranEnd, duaEntryName, effectiveDuaHomework,
-  effectiveSurahHomework, fmtRange, fullRecorded, groupStudents, homeworkRange, HOMEWORK_STATUS_LABEL, isRec, priorEntries,
-  nextGroupName, priorWith, splitByRecorded, statusLabel, surahEntryName, textbookLabel, todayStr, trackLabel,
+  computeDuaIndex, computeSurahTrackIndex, deriveQuranEnd, duaItems, effectiveDuaHomework,
+  effectiveSurahHomework, fmtRange, fullRecorded, groupStudents, homeworkRange, HOMEWORK_STATUS_LABEL, isRec, itemsLabel,
+  priorEntries, nextGroupName, priorWith, splitByRecorded, statusLabel, surahItems, textbookLabel, todayStr, trackLabel,
 } from "@/lib/logic";
 import { SURAH_TRACK, surahTrackName } from "@/lib/quran";
 import type { ClassSettings, Entry, Group, GroupSection, HomeworkStatus, NamedHomework, Position, Section, Student } from "@/lib/types";
@@ -60,8 +60,8 @@ export default function SectionTab({ section, students, entries, settings, setEn
     const isOther = (x: Entry) => !sameStudentToday(s.id)(x);
     setEntries((prev) => [...prev.filter(isOther), e]);
     try {
-      const all = await saveEntry(e, mine, duaList.length);
-      const duaIndex = computeDuaIndex(all, duaList.length);
+      const all = await saveEntry(e, mine, duaList);
+      const duaIndex = computeDuaIndex(all, duaList);
       const surahTrackIndex = computeSurahTrackIndex(all);
       patchStudent(s.id, {
         ...(duaIndex !== null ? { duaIndex } : {}),
@@ -161,14 +161,16 @@ export default function SectionTab({ section, students, entries, settings, setEn
       const items = isSurah ? effectiveSurahHomework(live) : effectiveDuaHomework(live, duaList);
       const auto = (isSurah ? e.surah.homework : e.dua.homework) === null;
       const status = isSurah ? e.surah.status : e.dua.status;
-      const currentName = isSurah ? surahEntryName(e.surah) : duaEntryName(e.dua, duaList);
+      const recited = isSurah ? surahItems(e.surah) : duaItems(e.dua, duaList);
       const priorItems = p ? (isSurah ? effectiveSurahHomework(p) : effectiveDuaHomework(p, duaList)) : [];
       prevText = priorItems.map((h) => h.name).join(", ") || null;
-      if (currentName && !priorItems.some((h) => h.name === currentName)) nowText = ` · now ${currentName}`;
+      // Today starts on that homework; only say what was recited when it ended up different.
+      const recitedText = itemsLabel(recited);
+      if (recorded && recitedText !== itemsLabel(priorItems)) nowText = ` · recited ${recitedText}`;
       nextText = (recorded ? items.map((h) => h.name).join(", ") : "") || "none";
       if (recorded) chip = { label: statusLabel(status), tone: status === "mastered" ? "g" : "y" };
 
-      const currentSelect = <ItemPicker kind={isSurah ? "surah" : "dua"} entry={e} duaList={duaList} onChange={(fn) => apply(s, fn)} textOnBlur />;
+      const currentSelect = <ItemPicker kind={isSurah ? "surah" : "dua"} entry={e} duaList={duaList} onChange={(fn) => apply(s, fn)} />;
 
       panel = (
         <>

@@ -115,11 +115,11 @@ export async function getRecentEntries(sinceDate: string): Promise<Entry[]> {
  * not duplicated) — this avoids re-fetching everything from Firestore just to recompute the two indexes.
  * The entry is normalized before writing, too, so a stale draft never persists a broken shape.
  */
-export async function saveEntry(entry: Entry, otherEntries: Entry[], duaCount: number): Promise<Entry[]> {
+export async function saveEntry(entry: Entry, otherEntries: Entry[], duaList: string[]): Promise<Entry[]> {
   const normalized = normalizeEntry(entry);
   await setDoc(doc(db, "entries", entryId(normalized.studentId, normalized.date)), normalized);
   const all = [...otherEntries.filter((e) => e.date !== normalized.date), normalized];
-  const duaIdx = computeDuaIndex(all, duaCount);
+  const duaIdx = computeDuaIndex(all, duaList);
   const surahIdx = computeSurahTrackIndex(all);
   const patch: Partial<Student> = {};
   if (duaIdx !== null) patch.duaIndex = duaIdx;

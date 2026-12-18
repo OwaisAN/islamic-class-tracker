@@ -60,6 +60,10 @@ export interface Entry {
     // null = automatic (a not-yet-complete dua is its own homework); an array, even an empty one,
     // is an explicit list chosen by the teacher.
     homework: NamedHomework[] | null;
+    // The duas recited this session, all sharing the one status above. The first one is mirrored
+    // into the single fields (duaIndexAtEntry etc.) for older code and history. Missing on entries
+    // saved before lists existed: those single fields then describe the one dua recited.
+    recited?: NamedHomework[];
   };
   surah: {
     trackIndexAtEntry: number; // index into SURAH_TRACK, kept even on a custom entry
@@ -67,6 +71,7 @@ export interface Entry {
     customSurah: number | null; // 0-indexed surah number, set only when custom
     status: "mastered" | "working";
     homework: NamedHomework[] | null; // same rules as dua.homework
+    recited?: NamedHomework[]; // same rules as dua.recited
   };
   textbook: {
     status: "done" | "partial" | "not_done";

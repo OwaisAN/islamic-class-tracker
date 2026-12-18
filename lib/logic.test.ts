@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   comparePos, quranStuck, duaStuck, duaEntryName, effectiveDuaHomework, effectiveSurahHomework, surahStuck,
-  textbookBehind, computeDuaIndex, computeSurahTrackIndex, defaultDuaIndex, defaultStart, defaultSurahTrackIndex,
+  textbookBehind, computeDuaIndex, computeSurahTrackIndex, defaultRecited, defaultStart, surahItems, duaItems, setSurahRecited,
   homeworkRange, fmtRange, rollChapterForDate, buildParentUpdate, normalizeEntry, statusLabel, trackLabel,
   isRec, fullRecorded, priorWith, deriveQuranEnd, HOMEWORK_STATUS_LABEL, textbookLabel, daysAgoStr, reviewDraft, groupStudents, nextGroupName,
   sendQueue, unsentCount, splitByRecorded,
@@ -36,19 +36,19 @@ test("quran stuck: equal/behind flagged, ahead not, mode switch resets", () => {
   assert.ok(!quranStuck(q(1, 1), undefined));
   assert.ok(comparePos(qa(2, 1), qa(1, 15)) > 0);
 });
-test("dua stuck, custom entries never flagged or advanced", () => {
-  const prior = mk("2026-01-03", q(0, 1));
-  assert.ok(duaStuck({ duaIndexAtEntry: 0, custom: false, status: "working" }, prior));
-  assert.ok(!duaStuck({ duaIndexAtEntry: 1, custom: false, status: "working" }, prior));
-  assert.ok(!duaStuck({ duaIndexAtEntry: 0, custom: false, status: "mastered" }, prior));
-  assert.ok(!duaStuck({ duaIndexAtEntry: 0, custom: true, status: "working" }, prior));
-
-  const masteredPrior = mk("2026-01-01", q(0, 1), { dua: { duaIndexAtEntry: 1, duaNameAtEntry: "After eating", custom: false, customDua: null, status: "mastered", homework: null } });
-  const custom = mk("2026-01-08", q(0, 1), { dua: { duaIndexAtEntry: 1, duaNameAtEntry: null, custom: true, customDua: "Dua for parents", status: "mastered", homework: null } });
-  assert.equal(defaultDuaIndex([masteredPrior], "2026-01-15", 0, 5), 2);
-  // A custom dua session in between is skipped when picking up the next default.
-  assert.equal(defaultDuaIndex([masteredPrior, custom], "2026-01-15", 0, 5), 2);
-  assert.equal(computeDuaIndex([masteredPrior, custom], 5), 2);
+test("dua stuck: still working on exactly the same duas as last session", () => {
+  const list = ["Before eating", "After eating"];
+  const wk = (i: number, status: "working" | "mastered" = "working") =>
+    ({ duaIndexAtEntry: i, duaNameAtEntry: list[i], custom: false, customDua: null, status, homework: null });
+  const prior = mk("2026-01-03", q(0, 1), { dua: wk(0) });
+  assert.ok(duaStuck(wk(0), prior, list));
+  assert.ok(!duaStuck(wk(1), prior, list));
+  assert.ok(!duaStuck(wk(0, "mastered"), prior, list));
+  // Lists compare by their names, in any order.
+  const two = { ...wk(0), recited: [{ name: "After eating", custom: false }, { name: "Before eating", custom: false }] };
+  const priorTwo = mk("2026-01-03", q(0, 1), { dua: { ...wk(0), recited: [{ name: "Before eating", custom: false }, { name: "After eating", custom: false }] } });
+  assert.ok(duaStuck(two, priorTwo, list));
+  assert.ok(!duaStuck(two, prior, list));
 });
 test("dua name snapshot survives the list changing later; custom dua uses its own name", () => {
   const snapshotted = mk("2026-01-01", q(0, 1), { dua: { duaIndexAtEntry: 0, duaNameAtEntry: "Before eating", custom: false, customDua: null, status: "working", homework: null } });
@@ -73,14 +73,17 @@ test("textbook behind needs two prior not_done", () => {
   assert.ok(!textbookBehind([nd("2")]));
   assert.ok(!textbookBehind([nd("2"), mk("1", q(0, 1))]));
 });
-test("dua index recomputed from latest entry, clamped", () => {
-  const a = mk("2026-01-01", q(0, 1), { dua: { duaIndexAtEntry: 2, duaNameAtEntry: null, custom: false, customDua: null, status: "mastered", homework: null } });
-  const b = mk("2026-01-08", q(0, 1), { dua: { duaIndexAtEntry: 3, duaNameAtEntry: null, custom: false, customDua: null, status: "working", homework: null } });
-  assert.equal(computeDuaIndex([a, b], 5), 3);
-  assert.equal(computeDuaIndex([a], 5), 3);
-  const last = mk("2026-01-01", q(0, 1), { dua: { duaIndexAtEntry: 4, duaNameAtEntry: null, custom: false, customDua: null, status: "mastered", homework: null } });
-  assert.equal(computeDuaIndex([last], 5), 4);
-  assert.equal(computeDuaIndex([], 5), null);
+test("stored dua position is the first dua coming up next: the homework, or the same dua again", () => {
+  const list = ["A", "B", "C", "D", "E"];
+  const d = (i: number, status: "working" | "mastered", homework: { name: string; custom: boolean }[] | null) =>
+    ({ duaIndexAtEntry: i, duaNameAtEntry: list[i], custom: false, customDua: null, status, homework });
+  // Complete with no homework set: stays on the same dua; nothing moves on by itself.
+  assert.equal(computeDuaIndex([mk("2026-01-01", q(0, 1), { dua: d(2, "mastered", null) })], list), 2);
+  // Homework set: that's where they are next.
+  assert.equal(computeDuaIndex([mk("2026-01-01", q(0, 1), { dua: d(2, "mastered", [{ name: "D", custom: false }]) })], list), 3);
+  // A custom dua as homework isn't on the list, so there's no position to store.
+  assert.equal(computeDuaIndex([mk("2026-01-01", q(0, 1), { dua: d(2, "mastered", [{ name: "Dua for parents", custom: true }]) })], list), null);
+  assert.equal(computeDuaIndex([], list), null);
 });
 test("surah track: Fatiha then An-Nas..Al-Fil, 11 entries", () => {
   assert.equal(SURAH_TRACK.length, 11);
@@ -88,18 +91,44 @@ test("surah track: Fatiha then An-Nas..Al-Fil, 11 entries", () => {
   assert.equal(SURAHS[SURAH_TRACK[1]].name, "An-Nas");
   assert.equal(SURAHS[SURAH_TRACK[10]].name, "Al-Fil");
 });
-test("surah stuck, custom entries never flagged or advanced", () => {
-  const prior = mk("2026-01-01", q(0, 1), { surah: { trackIndexAtEntry: 1, custom: false, customSurah: null, status: "working", homework: null } });
-  assert.ok(surahStuck({ trackIndexAtEntry: 1, custom: false, status: "working" }, prior));
-  assert.ok(!surahStuck({ trackIndexAtEntry: 2, custom: false, status: "working" }, prior));
-  assert.ok(!surahStuck({ trackIndexAtEntry: 1, custom: true, status: "working" }, prior));
+test("surah stuck: still working on exactly the same surahs as last session", () => {
+  const su = (t: number, status: "working" | "mastered" = "working") => ({ trackIndexAtEntry: t, custom: false, customSurah: null, status, homework: null });
+  const prior = mk("2026-01-01", q(0, 1), { surah: su(1) });
+  assert.ok(surahStuck(su(1), prior));
+  assert.ok(!surahStuck(su(2), prior));
+  assert.ok(!surahStuck(su(1, "mastered"), prior));
+  assert.ok(!surahStuck(su(1), undefined));
+});
 
-  const masteredPrior = mk("2026-01-01", q(0, 1), { surah: { trackIndexAtEntry: 1, custom: false, customSurah: null, status: "mastered", homework: null } });
-  const custom = mk("2026-01-08", q(0, 1), { surah: { trackIndexAtEntry: 1, custom: true, customSurah: 5, status: "mastered", homework: null } });
-  assert.equal(defaultSurahTrackIndex([masteredPrior], "2026-01-15", 0), 2);
-  // A custom session in between is skipped when picking up the next default.
-  assert.equal(defaultSurahTrackIndex([masteredPrior, custom], "2026-01-15", 0), 2);
-  assert.equal(computeSurahTrackIndex([masteredPrior, custom]), 2);
+test("today's surahs start on last class's homework; with none set, on the same surahs; never moved on by itself", () => {
+  const su = (t: number, status: "working" | "mastered", homework: { name: string; custom: boolean }[] | null) =>
+    ({ trackIndexAtEntry: t, custom: false, customSurah: null, status, homework });
+  const names = (e: Entry[]) => defaultRecited(e, "2026-01-15", "surah", [], []).map((i) => i.name);
+  // Musa's case: Complete on Al-Kafirun with Al-Kawthar set as homework -> today is Al-Kawthar.
+  assert.deepEqual(names([mk("2026-01-08", q(0, 1), { surah: su(6, "mastered", [{ name: "Al-Kawthar", custom: false }]) })]), ["Al-Kawthar"]);
+  // Revision homework of several surahs comes up as all of them.
+  const revision = [{ name: "An-Nasr", custom: false }, { name: "Al-Masad", custom: false }, { name: "Al-Ikhlas", custom: false }];
+  assert.deepEqual(names([mk("2026-01-08", q(0, 1), { surah: su(6, "mastered", revision) })]), ["An-Nasr", "Al-Masad", "Al-Ikhlas"]);
+  // Complete with no homework: same surah again, not the next one on the list.
+  assert.deepEqual(names([mk("2026-01-08", q(0, 1), { surah: su(6, "mastered", null) })]), ["Al-Kafirun"]);
+  // Still working, no homework: the same surahs (they're the automatic homework).
+  const working = mk("2026-01-08", q(0, 1), { surah: { ...su(6, "working", null), recited: [{ name: "Al-Kafirun", custom: false }, { name: "Al-Kawthar", custom: false }] } });
+  assert.deepEqual(names([working]), ["Al-Kafirun", "Al-Kawthar"]);
+  // No history: the fallback.
+  assert.deepEqual(defaultRecited([], "2026-01-15", "surah", [], [{ name: "An-Nas", custom: false }]).map((i) => i.name), ["An-Nas"]);
+  assert.equal(computeSurahTrackIndex([mk("2026-01-08", q(0, 1), { surah: su(6, "mastered", null) })]), 6);
+});
+
+test("setSurahRecited mirrors the first surah into the single fields, so old entries and history still read right", () => {
+  const surah = { trackIndexAtEntry: 0, custom: false, customSurah: null as number | null, status: "working" as const, homework: null };
+  setSurahRecited(surah, [{ name: "Al-Ma'un", custom: false }, { name: "Al-Fil", custom: false }]);
+  assert.equal(surah.trackIndexAtEntry, 8);
+  assert.equal(surah.custom, false);
+  setSurahRecited(surah, [{ name: "Al-Baqarah", custom: true }]);
+  assert.deepEqual([surah.custom, surah.customSurah], [true, 1]);
+  // An entry saved before lists existed reads as a one-surah list.
+  assert.deepEqual(surahItems({ trackIndexAtEntry: 7, custom: false, customSurah: null, status: "working", homework: null }), [{ name: "Al-Kawthar", custom: false }]);
+  assert.deepEqual(duaItems({ duaIndexAtEntry: 1, duaNameAtEntry: null, custom: false, customDua: null, status: "working", homework: null }, ["A", "B"]), [{ name: "B", custom: false }]);
 });
 test("default start", () => {
   assert.deepEqual(defaultStart(mk("d", q(3, 4)), "quran"), q(3, 4));
@@ -271,8 +300,8 @@ test("progress and defaults ignore sessions where that section was never recorde
     recorded: { quran: true, surah: false, dua: false, textbook: false },
     dua: { duaIndexAtEntry: 0, duaNameAtEntry: null, custom: false, customDua: null, status: "working", homework: null },
   });
-  assert.equal(computeDuaIndex([done, blank], 5), 2);
-  assert.equal(defaultDuaIndex([done, blank], "2026-01-15", 0, 5), 2);
+  assert.equal(computeDuaIndex([done, blank], ["A", "B", "C"]), 1);
+  assert.deepEqual(defaultRecited([done, blank], "2026-01-15", "dua", ["A", "B", "C"], []).map((i) => i.name), ["B"]);
   assert.equal(priorWith([blank, done], "dua"), done);
   // Textbook "falling behind" needs two recorded misses, not two entries.
   const miss = (d: string, rec: boolean) => mk(d, q(0, 1), { recorded: { quran: true, surah: true, dua: true, textbook: rec }, textbook: { status: "not_done", note: "", homework: null } });
@@ -340,7 +369,8 @@ test("a fresh draft ignores earlier sessions where its sections were never recor
   const recorded = mk("2026-01-01", q(1, 20), { dua: { duaIndexAtEntry: 1, duaNameAtEntry: "B", custom: false, customDua: null, status: "mastered", homework: null } });
   const blank = mk("2026-01-08", q(0, 1), { recorded: { quran: false, surah: false, dua: false, textbook: false } });
   const draft = buildDraft("s", "2026-01-15", [recorded, blank], student, settings);
-  assert.equal(draft.dua.duaIndexAtEntry, 2); // advances from the recorded session, not the blank one
+  assert.equal(draft.dua.duaIndexAtEntry, 1); // same dua as the recorded session (no homework set), not the blank one
+  assert.deepEqual(draft.dua.recited, [{ name: "B", custom: false }]);
   assert.deepEqual(draft.quran.start, q(1, 20)); // starts where the last recorded reading ended
 });
 
