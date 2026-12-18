@@ -129,11 +129,11 @@ export default function StudentPage() {
     inFlight.current = true;
     setAutoStatus("saving");
     try {
-      const duaCount = set.duaList.length;
+      const { duaList } = set;
       const toSave: Entry = structuredClone(d);
       toSave.recorded = recorded;
       if (!toSave.dua.custom) toSave.dua.duaNameAtEntry = set.duaList[toSave.dua.duaIndexAtEntry] ?? null;
-      const all = await saveEntry(toSave, entriesRef.current, duaCount);
+      const all = await saveEntry(toSave, entriesRef.current, duaList);
       setAll(all);
       setBase(toSave);
       upsertEntry(toSave);
@@ -142,7 +142,7 @@ export default function StudentPage() {
       setTouched((t) => t.filter((x) => !tNow.includes(x)));
       // Keep whatever was typed while the save was in flight; only pick up what the save itself added.
       setDraft((cur) => (cur ? { ...cur, recorded, dua: { ...cur.dua, duaNameAtEntry: toSave.dua.duaNameAtEntry } } : cur));
-      const duaIdx = computeDuaIndex(all, duaCount);
+      const duaIdx = computeDuaIndex(all, duaList);
       const surahIdx = computeSurahTrackIndex(all);
       setStudent((cur) => (cur ? { ...cur, duaIndex: duaIdx ?? cur.duaIndex, surahTrackIndex: surahIdx ?? cur.surahTrackIndex } : cur));
       setAutoStatus("saved");
@@ -240,7 +240,7 @@ export default function StudentPage() {
   const pS = priorWith(priors, "surah");
   const pD = priorWith(priors, "dua");
   const qStuck = endTouched && quranStuck(d.quran.end, pQ);
-  const dStuck = duaStuck(d.dua, pD);
+  const dStuck = duaStuck(d.dua, pD, settings.duaList);
   const sStuck = surahStuck(d.surah, pS);
   const tBehind = textbookBehind(priors);
   const duaName = (dua: Entry["dua"]) => duaEntryName(dua, settings.duaList);
@@ -398,7 +398,7 @@ export default function StudentPage() {
         <details className="sect" {...sectionProps("surah")}>
           <summary><span>Surahs{unrecorded("surah")}</span></summary>
           <div className="body">
-            <ItemPicker kind="surah" entry={d} duaList={settings.duaList} onChange={patch} labelled />
+            <ItemPicker kind="surah" entry={d} duaList={settings.duaList} onChange={(fn) => { touch("surah"); patch(fn); }} />
             <StatusButtons
               variant="seg-warn"
               options={ITEM_STATUS_OPTIONS}
@@ -424,7 +424,7 @@ export default function StudentPage() {
         <details className="sect" {...sectionProps("dua")}>
           <summary><span>Duas{unrecorded("dua")}</span></summary>
           <div className="body">
-            <ItemPicker kind="dua" entry={d} duaList={settings.duaList} onChange={patch} labelled />
+            <ItemPicker kind="dua" entry={d} duaList={settings.duaList} onChange={(fn) => { touch("dua"); patch(fn); }} />
             <StatusButtons
               variant="seg-warn"
               options={ITEM_STATUS_OPTIONS}
